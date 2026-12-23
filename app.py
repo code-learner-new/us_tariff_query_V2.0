@@ -21,13 +21,13 @@ def get_engine(db_path, _mtime):
     return TariffEngine(db_path)
 engine = get_engine(DB, os.path.getmtime(DB))
 
-# 【修改点】查询结果表头映射，中英文上下两行（\n换行）；USHTS去掉后面HS编码；调整顺序：USHTS -> 原产国\nOrigin Country
+# 查询结果表头映射，中英文上下两行\n换行；USHTS去掉后面HS编码；调整顺序：USHTS -> 原产国
 RESULT_COL_MAP = {
     "hs_code": "USHTS",
     "origin": "原产国\nOrigin Country",
     "product_desc": "产品描述\nProduct Description",
     "mfn_rate": "基础关税\nMFN Rate",
-    "tariff301_CN": "技术转移\n301‑CN",
+    "tariff301_CN": "技术转移\n301-CN",
     "sec232": "232加征\nSection 232",
     "tariff301_forcedlabor": "强迫劳动\nForced Labor",
     "composite_expr": "关税组成\nComposition",
@@ -40,7 +40,7 @@ def generate_excel(rows, lang="zh") -> bytes:
     ws = wb.active
     if lang == "en":
         headers = ["HS CODE", "Origin", "Description", "Base Tariff",
-                   "Section301(China)", "Section232", "Forced‑Labor Tariff",
+                   "Section301(China)", "Section232", "Forced-Labor Tariff",
                    "Composite Formula", "Total"]
     else:
         headers = ["HS CODE", "原产国", "商品描述", "基础关税", "对华301加征",
@@ -76,20 +76,20 @@ ui_text = {
         "metal_label": "是否包含钢铁/铝/铜或为汽车及其零部件",
         "warn_input": "请输入HS编码，单行支持6/8/10位；多行批量仅支持10位HS编码。",
         "warn_no_result": "输入HS编码未在HTS数据库找到，请核对编码。",
-        "warn_multi_only_10digit": "批量模式仅支持10‑digit HS codes, non‑10‑digit skipped.",
+        "warn_multi_only_10digit": "批量模式仅支持10-digit HS codes, non-10-digit skipped.",
         "btn_search": "开始查询",
         "btn_export": "导出Excel",
     },
     "en": {
-        "origin_label_multi": "Select Origin Country/Region (type to search, {} in total, multi‑select for 10‑digit HTS)".format(len(COUNTRY_LABELS)),
+        "origin_label_multi": "Select Origin Country/Region (type to search, {} in total, multi-select for 10-digit HTS)".format(len(COUNTRY_LABELS)),
         "origin_label_single": "Select Origin Country/Region (type to search, {} in total)".format(len(COUNTRY_LABELS)),
         "hs_input_label": "Input HS code(s). Single / multiple lines supported",
-        "multi_batch_red_note": "<span style='color:red'>⚠️Batch mode only support 10‑digit HS codes</span>",
-        "multi_10_red_note": "<span style='color:red'>✅10‑digit HTS mode enabled, multi‑origin select available</span>",
+        "multi_batch_red_note": "<span style='color:red'>⚠️Batch mode only support 10-digit HS codes</span>",
+        "multi_10_red_note": "<span style='color:red'>✅10-digit HTS mode enabled, multi-origin select available</span>",
         "metal_label": "Contains Steel / Aluminum / Copper / Auto / Auto Parts?",
-        "warn_input": "Please input HS code(s). Single search support 6/8/10‑digit; batch multiple lines only support 10‑digit HS.",
+        "warn_input": "Please input HS code(s). Single search support 6/8/10-digit; batch multiple lines only support 10-digit HS.",
         "warn_no_result": "HS code not found in HTS database, please check your input.",
-        "warn_multi_only_10digit": "Batch mode only supports 10‑digit HS codes, non‑10‑digit skipped.",
+        "warn_multi_only_10digit": "Batch mode only supports 10-digit HS codes, non-10-digit skipped.",
         "btn_search": "Search",
         "btn_export": "Export Excel",
     },
@@ -195,7 +195,8 @@ if result_data:
     show_cols = list(RESULT_COL_MAP.keys())
     df_show = df[show_cols].copy()
     df_show.columns = [RESULT_COL_MAP[c] for c in show_cols]
-    st.dataframe(df_show, use_container_width=True)
+    # 修复废弃参数 use_container_width → width="stretch"
+    st.dataframe(df_show, width="stretch")
 
     st.download_button(
         label=ui_text["btn_export"],
