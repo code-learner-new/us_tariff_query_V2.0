@@ -15,7 +15,7 @@ if not os.path.exists(DB):
     import init_db
     init_db.main()
 
-# ========== 修改点1：置顶指定原产国 ==========
+# ========== 置顶指定原产国 ==========
 PRIOR_ORIGIN_EN = [
     "China",
     "Vietnam",
@@ -40,7 +40,7 @@ def get_engine(db_path, _mtime):
     return TariffEngine(db_path)
 engine = get_engine(DB, os.path.getmtime(DB))
 
-# ========== 修改点5：表头增加SN放第一列 ==========
+# ========== 表头配置 SN第一列，USHTS，顺序SN->USHTS->原产国，全部中英文换行 ==========
 RESULT_COL_MAP = {
     "sn": "SN",
     "hs_code": "USHTS",
@@ -87,53 +87,40 @@ def generate_excel(rows, lang="zh") -> bytes:
 st.set_page_config(page_title="US关税查询工具", layout="wide")
 st.title("美国综合关税查询工具")
 lang = st.radio("Language / 语言", ["zh", "en"], horizontal=True)
-
 ui_text = {
     "zh": {
-        "origin_label_multi": "选择原产国/地区（可输入关键词搜索，共200个）",
-        "origin_label_single": "选择原产国/地区（可输入关键词搜索，共200个）",
-        "multi_tip_zh": "<span style='color:#244FB4'>💡10位HS编码下支持多选</span>",
-        "hs_input_markdown": "输入6位/8位/10位美国HTS编码（支持单行、<span style='color:#244FB4'>仅支持10位HS编码多行批量</span>）",
-        "multi_batch_red_note": "<span style='color:red'>⚠️多行批量仅支持10位HS编码</span>",
+        "origin_label_multi": "选择原产国/地区（可输入关键词搜索，共200个，10位HS编码下支持多选）",
+        "origin_label_single": "选择原产国/地区（可输入关键词搜索，共200个，10位HS编码下支持多选）",
+        "hs_input_label": "输入6位/8位/10位美国HTS编码（支持单行，多行批量仅支持10位）",
         "metal_label": "是否包含钢铁/铝/铜或为汽车及其零部件",
         "warn_input": "请输入HS编码，单行支持6/8/10位；多行批量仅支持10位HS编码。",
         "warn_no_result": "输入HS编码未在HTS数据库找到，请核对编码。",
+        "warn_multi_only_10digit": "多行批量模式仅支持10位HS编码，非10位已跳过。",
         "btn_search": "开始查询",
         "btn_export": "导出Excel",
     },
     "en": {
-        "origin_label_multi": "Select Origin Country/Region (type to search, total 200)",
-        "origin_label_single": "Select Origin Country/Region (type to search, total 200)",
-        "multi_tip_en": "<span style='color:#244FB4'>💡Multi‑select available under 10‑digit HTS</span>",
-        "hs_input_markdown": "Input HS code(s). Single line supported, <span style='color:#244FB4'>Multi‑line batch only for 10‑digit HS</span>",
-        "multi_batch_red_note": "<span style='color:red'>⚠️Batch mode only support 10‑digit HS codes</span>",
+        "origin_label_multi": "Select Origin Country/Region (type to search, total 200, multi‑select available under 10‑digit HTS)",
+        "origin_label_single": "Select Origin Country/Region (type to search, total 200, multi‑select available under 10‑digit HTS)",
+        "hs_input_label": "Input HS code(s). Single search support 6/8/10‑digit; batch multiple lines only support 10‑digit HS.",
         "metal_label": "Contains Steel / Aluminum / Copper / Auto / Auto Parts?",
         "warn_input": "Please input HS code(s). Single search support 6/8/10‑digit; batch multiple lines only support 10‑digit HS.",
         "warn_no_result": "HS code not found in HTS database, please check your input.",
+        "warn_multi_only_10digit": "Batch mode only supports 10‑digit HS codes, non‑10‑digit skipped.",
         "btn_search": "Search",
         "btn_export": "Export Excel",
     },
 }[lang]
 
-# ========== 修改点2：HS输入描述，蓝色文字用markdown，text_area无label ==========
-st.markdown(ui_text["hs_input_markdown"], unsafe_allow_html=True)
-search_hs = st.text_area("", height=120)
-
+# 单行10位 OR 批量全部是10位，都开启多选；非10位则单选
+search_hs = st.text_area(ui_text["hs_input_label"], height=120)
 hs_batch_raw = [clean_hs(line) for line in search_hs.splitlines()]
 hs_batch_raw = [h for h in hs_batch_raw if h]
 
-# 判断全部输入均为10位HS（单行 OR 多行批量全部10位 → 开启多选）
 all_is_10digit = len(hs_batch_raw) > 0 and all(len(h) == 10 for h in hs_batch_raw)
 
-st.markdown(ui_text["multi_batch_red_note"], unsafe_allow_html=True)
-
 sel_labels = []
-# ========== 修改点3：完全删除旧的✅红色提示；修改点4：10位模式输出独立蓝色提示 ==========
 if all_is_10digit:
-    if lang == "zh":
-        st.markdown(ui_text["multi_tip_zh"], unsafe_allow_html=True)
-    else:
-        st.markdown(ui_text["multi_tip_en"], unsafe_allow_html=True)
     sel_labels = st.multiselect(ui_text["origin_label_multi"], COUNTRY_LABELS, default=[])
 else:
     sel_label = st.selectbox(ui_text["origin_label_single"], COUNTRY_LABELS, index=0)
@@ -176,6 +163,7 @@ if st.button(ui_text["btn_search"]):
                 hs = hts_row["hs_code"]
                 desc = hts_row["product_desc"]
                 hs_clean = clean_hs(hs)
+                # 循环选中全部国别
                 for sel_label in sel_labels:
                     sel_origin = country_from_label(sel_label)
                     res = engine.evaluate(hs_clean, sel_origin, metal_flag, lang)
@@ -203,9 +191,9 @@ if st.button(ui_text["btn_search"]):
         if not result_data:
             warn_msg = ui_text["warn_no_result"]
         else:
-            # 按HS、原产国排序
+            # 排序：hs优先，再原产国
             result_data.sort(key=lambda x: (x["hs_code"], x["origin"]))
-            # SN生成：相同USHTS SN号相同，从1开始
+            # SN编号，相同USHTS同一个SN，从1开始
             sn_counter = 1
             last_hs = None
             for row in result_data:
@@ -224,7 +212,7 @@ result_data = st.session_state.get("query_result", [])
 if result_data:
     st.subheader("查询结果 / Query Result")
     df = pd.DataFrame(result_data)
-    # 兼容session旧缓存缺少sn字段
+    # 兼容旧session缓存缺少sn
     if "sn" not in df.columns:
         sn_counter = 1
         last_hs = None
@@ -235,11 +223,13 @@ if result_data:
                     sn_counter += 1
                 last_hs = curr_hs
             df.loc[idx, "sn"] = sn_counter
+
     show_cols_all = list(RESULT_COL_MAP.keys())
     show_cols = [c for c in show_cols_all if c in df.columns]
     df_show = df[show_cols].copy()
     df_show.columns = [RESULT_COL_MAP[c] for c in show_cols]
-    st.dataframe(df_show, width="stretch")
+    # 关闭默认索引（去掉左边无标题序号列）
+    st.dataframe(df_show, width="stretch", hide_index=True)
 
     st.download_button(
         label=ui_text["btn_export"],
