@@ -92,8 +92,9 @@ lang = st.radio("Language / 语言", ["zh", "en"], horizontal=True)
 
 ui_text = {
     "zh": {
-        "origin_label_multi": "选择原产国/地区（可输入关键词搜索，共200个，<span style='color:#244FB4'>10位HS编码下支持多选</span>）",
+        "origin_label_multi": "选择原产国/地区（可输入关键词搜索，共200个）",
         "origin_label_single": "选择原产国/地区（可输入关键词搜索，共200个）",
+        "multi_select_tip_zh": "<span style='color:#244FB4'>💡10位HS编码下支持多选</span>",
         "hs_input_label": "输入6位/8位/10位美国HTS编码（支持单行、<span style='color:#244FB4'>仅支持10位HS编码多行批量</span>）",
         "multi_batch_red_note": "<span style='color:red'>⚠️多行批量仅支持10位HS编码</span>",
         "metal_label": "是否包含钢铁/铝/铜或为汽车及其零部件",
@@ -104,8 +105,9 @@ ui_text = {
         "btn_export": "导出Excel",
     },
     "en": {
-        "origin_label_multi": "Select Origin Country/Region (type to search, total 200, <span style='color:#244FB4'>Multi‑select available under 10‑digit HTS</span>)",
+        "origin_label_multi": "Select Origin Country/Region (type to search, total 200)",
         "origin_label_single": "Select Origin Country/Region (type to search, total 200)",
+        "multi_select_tip_en": "<span style='color:#244FB4'>💡Multi‑select available under 10‑digit HTS</span>",
         "hs_input_label": "Input HS code(s). Single line supported, <span style='color:#244FB4'>Multi‑line batch only for 10‑digit HS</span>",
         "multi_batch_red_note": "<span style='color:red'>⚠️Batch mode only support 10-digit HS codes</span>",
         "metal_label": "Contains Steel / Aluminum / Copper / Auto / Auto Parts?",
@@ -117,7 +119,7 @@ ui_text = {
     },
 }[lang]
 
-# HS输入框 + 修改点2：部分文字蓝色 #244FB4
+# HS输入框 + 蓝色提示文字
 st.markdown(ui_text["hs_input_label"], unsafe_allow_html=True)
 search_hs = st.text_area("", height=120)
 
@@ -131,11 +133,15 @@ all_is_10digit = len(hs_batch_raw) > 0 and all(len(h) == 10 for h in hs_batch_ra
 st.markdown(ui_text["multi_batch_red_note"], unsafe_allow_html=True)
 
 sel_labels = []
-# 修改点3：取消✅当前为10位HS模式提示；修改点4：标签文字内自带蓝色html片段
+# 修改：下拉组件标题移除html；蓝色提示单独一行markdown输出，不再放到selectbox标题内
 if all_is_10digit:
-    sel_labels = st.multiselect(ui_text["origin_label_multi"], COUNTRY_LABELS, default=[], unsafe_allow_html=True)
+    if lang == "zh":
+        st.markdown(ui_text["multi_select_tip_zh"], unsafe_allow_html=True)
+    else:
+        st.markdown(ui_text["multi_select_tip_en"], unsafe_allow_html=True)
+    sel_labels = st.multiselect(ui_text["origin_label_multi"], COUNTRY_LABELS, default=[])
 else:
-    sel_label = st.selectbox(ui_text["origin_label_single"], COUNTRY_LABELS, index=0, unsafe_allow_html=True)
+    sel_label = st.selectbox(ui_text["origin_label_single"], COUNTRY_LABELS, index=0)
     sel_labels = [sel_label]
 
 metal_flag = st.radio(ui_text["metal_label"], ["Yes", "No"], horizontal=True)
@@ -205,13 +211,14 @@ if st.button(ui_text["btn_search"]):
         else:
             # 排序：hs优先，再原产国
             result_data.sort(key=lambda x: (x["hs_code"], x["origin"]))
-            # -------- 修改点5：生成SN，相同USHTS同一个SN，从1开始 --------
+            # -------- SN生成逻辑：相同USHTS同一个SN，从1开始 --------
             sn_counter = 1
             last_hs = None
             for row in result_data:
                 curr_hs = row["hs_code"]
                 if curr_hs != last_hs:
-                    sn_counter +=1 if (last_hs is not None) else 0
+                    if last_hs is not None:
+                        sn_counter += 1
                     last_hs = curr_hs
                 row["sn"] = sn_counter
             st.session_state["query_result"] = result_data
