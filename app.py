@@ -3,31 +3,35 @@ import os
 import sys
 from io import BytesIO
 from openpyxl import Workbook
-
 from country_rules import ALL_COUNTRIES, country_label, country_from_label
 from tariff_core import TariffEngine, clean_hs
-
 # ===================== 配置 =====================
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB = os.path.join(BASE_DIR, "tariff.db")
-
 # 数据库不存在则自动重建（解决 Streamlit 容器重启丢失 db）
 if not os.path.exists(DB):
     st.warning("数据库不存在，正在重建税则数据库，请稍候...")
     import init_db
     init_db.main()
-
 # 全量国别：英文规范名 + 中文名，一并展示
 COUNTRY_LABELS = [country_label(en) for en, _ in ALL_COUNTRIES]
-
-
 @st.cache_resource(show_spinner=False)
 def get_engine(db_path, _mtime):
     return TariffEngine(db_path)
-
-
 engine = get_engine(DB, os.path.getmtime(DB))
 
+# 【修改点2】查询结果表头映射，中英文换行
+RESULT_COL_MAP = {
+    "hs_code": "USHTS\nHS编码",
+    "product_desc": "产品描述\nProduct Description",
+    "mfn_rate": "基础关税\nMFN Rate",
+    "tariff301_CN": "技术转移\n301‑CN",
+    "sec232": "232加征\nSection 232",
+    "tariff301_forcedlabor": "强迫劳动\nForced Labor",
+    "composite_expr": "关税组成\nComposition",
+    "composite_total": "累计关税\nTotal Rate",
+    "origin": "原产国\nOrigin Country"
+}
 
 # ===================== Excel 导出 =====================
 def generate_excel(rows, lang="zh") -> bytes:
@@ -35,7 +39,7 @@ def generate_excel(rows, lang="zh") -> bytes:
     ws = wb.active
     if lang == "en":
         headers = ["HS CODE", "Origin", "Description", "Base Tariff",
-                   "Section301(China)", "Section232", "Forced-Labor Tariff",
+                   "Section301(China)", "Section232", "Forced‑Labor Tariff",
                    "Composite Formula", "Total"]
     else:
         headers = ["HS CODE", "原产国", "商品描述", "基础关税", "对华301加征",
@@ -57,54 +61,58 @@ def generate_excel(rows, lang="zh") -> bytes:
     wb.save(output)
     output.seek(0)
     return output.read()
-
-
 # ===================== 页面 =====================
 st.set_page_config(page_title="US关税查询工具", layout="wide")
 st.title("美国综合关税查询工具")
-
 lang = st.radio("Language / 语言", ["zh", "en"], horizontal=True)
-
 ui_text = {
     "zh": {
-        "origin_label": "选择原产国/地区（可输入关键词搜索，共{}个）".format(len(COUNTRY_LABELS)),
+        "origin_label_multi": "选择原产国/地区（可输入关键词搜索，共{}个，10位HS支持多选）".format(len(COUNTRY_LABELS)),
+        "origin_label_single": "选择原产国/地区（可输入关键词搜索，共{}个）".format(len(COUNTRY_LABELS)),
         "hs_input_label": "输入6位/8位/10位美国HTS编码（支持单行，多行批量仅支持10位）",
         "metal_label": "是否包含钢铁/铝/铜或为汽车及其零部件",
         "warn_input": "请输入HS编码，单行支持6/8/10位；多行批量仅支持10位HS编码。",
         "warn_no_result": "输入HS编码未在HTS数据库找到，请核对编码。",
+        "warn_multi_only_10digit": "多行批量模式仅支持10位HS编码，非10位已跳过。",
         "btn_search": "开始查询",
         "btn_export": "导出Excel",
     },
     "en": {
-        "origin_label": "Select Origin Country/Region (type to search, {} in total)".format(len(COUNTRY_LABELS)),
-        "hs_input_label": "Input HS code(s). Single search support 6/8/10-digit; batch multiple lines only support 10-digit HS.",
+        "origin_label_multi": "Select Origin Country/Region (type to search, {} in total, multi‑select for 10‑digit HTS)".format(len(COUNTRY_LABELS)),
+        "origin_label_single": "Select Origin Country/Region (type to search, {} in total)".format(len(COUNTRY_LABELS)),
+        "hs_input_label": "Input HS code(s). Single search support 6/8/10‑digit; batch multiple lines only support 10‑digit HS.",
         "metal_label": "Contains Steel / Aluminum / Copper / Auto / Auto Parts?",
-        "warn_input": "Please input HS code(s). Single search support 6/8/10-digit; batch multiple lines only support 10-digit HS.",
+        "warn_input": "Please input HS code(s). Single search support 6/8/10‑digit; batch multiple lines only support 10‑digit HS.",
         "warn_no_result": "HS code not found in HTS database, please check your input.",
+        "warn_multi_only_10digit": "Batch mode only supports 10‑digit HS codes, non‑10‑digit skipped.",
         "btn_search": "Search",
         "btn_export": "Export Excel",
     },
 }[lang]
 
-# 表单控件
-sel_label = st.selectbox(ui_text["origin_label"], COUNTRY_LABELS, index=0)
-sel_origin = country_from_label(sel_label)
+# 【修改点1】判断是否单行10位，启用多国别选择
 search_hs = st.text_area(ui_text["hs_input_label"], height=120)
-metal_flag = st.radio(ui_text["metal_label"], ["Yes", "No"], horizontal=True)
+hs_batch_raw = [clean_hs(line) for line in search_hs.splitlines()]
+hs_batch_raw = [h for h in hs_batch_raw if h]
+is_single_10digit = len(hs_batch_raw) == 1 and len(hs_batch_raw[0]) == 10
 
+if is_single_10digit:
+    sel_labels = st.multiselect(ui_text["origin_label_multi"], COUNTRY_LABELS, default=[])
+else:
+    sel_label = st.selectbox(ui_text["origin_label_single"], COUNTRY_LABELS, index=0)
+    sel_labels = [sel_label]
+
+metal_flag = st.radio(ui_text["metal_label"], ["Yes", "No"], horizontal=True)
 warn_msg = ""
 
 if st.button(ui_text["btn_search"]):
-    hs_batch = [clean_hs(line) for line in search_hs.splitlines()]
-    hs_batch = [h for h in hs_batch if h]
-
+    hs_batch = hs_batch_raw
     if not hs_batch:
         warn_msg = ui_text["warn_input"]
     else:
         conn = engine.conn
         is_batch_mode = len(hs_batch) > 1
         result_data = []
-
         for hs_item in hs_batch:
             if is_batch_mode:
                 if len(hs_item) != 10:
@@ -125,45 +133,43 @@ if st.button(ui_text["btn_search"]):
                     ).fetchall()
                 else:
                     rows_hts = []
-
             if not rows_hts:
                 continue
-
             for hts_row in rows_hts:
                 hs = hts_row["hs_code"]
                 desc = hts_row["product_desc"]
                 hs_clean = clean_hs(hs)
-
-                res = engine.evaluate(hs_clean, sel_origin, metal_flag, lang)
-
-                if is_batch_mode:
-                    disp = res
-                else:
-                    if len(hs_clean) == 8:      # 8位模式下的8位汇总行留空（原逻辑）
-                        disp = {k: "" for k in (
-                            "mfn_rate", "tariff301_CN", "sec232",
-                            "tariff301_forcedlabor", "composite_expr",
-                            "composite_total")}
-                    else:
+                # 循环选中全部国别
+                for sel_label in sel_labels:
+                    sel_origin = country_from_label(sel_label)
+                    res = engine.evaluate(hs_clean, sel_origin, metal_flag, lang)
+                    if is_batch_mode:
                         disp = res
-
-                result_data.append({
-                    "hs_code": hs,
-                    "origin": sel_label,
-                    "product_desc": desc,
-                    "mfn_rate": disp["mfn_rate"],
-                    "tariff301_CN": disp["tariff301_CN"],
-                    "sec232": disp["sec232"],
-                    "tariff301_forcedlabor": disp["tariff301_forcedlabor"],
-                    "composite_expr": disp["composite_expr"],
-                    "composite_total": disp["composite_total"],
-                })
-
+                    else:
+                        if len(hs_clean) == 8:
+                            disp = {k: "" for k in (
+                                "mfn_rate", "tariff301_CN", "sec232",
+                                "tariff301_forcedlabor", "composite_expr",
+                                "composite_total")}
+                        else:
+                            disp = res
+                    result_data.append({
+                        "hs_code": hs,
+                        "origin": sel_label,
+                        "product_desc": desc,
+                        "mfn_rate": disp["mfn_rate"],
+                        "tariff301_CN": disp["tariff301_CN"],
+                        "sec232": disp["sec232"],
+                        "tariff301_forcedlabor": disp["tariff301_forcedlabor"],
+                        "composite_expr": disp["composite_expr"],
+                        "composite_total": disp["composite_total"],
+                    })
         if not result_data:
             warn_msg = ui_text["warn_no_result"]
         else:
+            # 按相同HS，再按原产国排序
+            result_data.sort(key=lambda x: (x["hs_code"], x["origin"]))
             st.session_state["query_result"] = result_data
-            st.session_state["query_origin"] = sel_origin
 
 if warn_msg:
     st.error(warn_msg)
@@ -171,12 +177,19 @@ if warn_msg:
 result_data = st.session_state.get("query_result", [])
 if result_data:
     st.subheader("查询结果 / Query Result")
-    st.dataframe(result_data, width="stretch")
+    # 应用中英文换行表头
+    import pandas as pd
+    df = pd.DataFrame(result_data)
+    show_cols = list(RESULT_COL_MAP.keys())
+    df_show = df[show_cols].copy()
+    df_show.columns = [RESULT_COL_MAP[c] for c in show_cols]
+    st.dataframe(df_show, use_container_width=True)
+
     st.download_button(
         label=ui_text["btn_export"],
         data=generate_excel(result_data, lang),
         file_name="US_Tariff_Query.xlsx",
-        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        mime="application/vnd.openxmlformats‑officedocument.spreadsheetml.sheet",
     )
 
 st.info(
@@ -189,7 +202,6 @@ st.info(
     "**叠加说明**：铜/铁/铝及其衍生品以及汽车及零部件下的 232 关税与强迫劳动加征不叠加（勾选金属/汽车后 232 生效、强迫劳动显示 0）；"
     "UAS、多晶硅、半导体与强迫劳动加征可叠加。UAS 带*有适用条件（如仅适用于热成像功能无人机），请参公告。"
 )
-
 st.caption(
     "计算口径：基础关税取 HTS general_rate（10→8→6 位逐级回退）；"
     "差额补足型 232 = max(0, 目标值 − MFN)；强迫劳动“补差至合计 X%” = max(0, X − (MFN+301+232))。"
