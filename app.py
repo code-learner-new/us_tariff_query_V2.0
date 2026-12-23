@@ -3,6 +3,7 @@ import os
 import sys
 from io import BytesIO
 from openpyxl import Workbook
+import pandas as pd
 from country_rules import ALL_COUNTRIES, country_label, country_from_label
 from tariff_core import TariffEngine, clean_hs
 # ===================== 配置 =====================
@@ -20,9 +21,10 @@ def get_engine(db_path, _mtime):
     return TariffEngine(db_path)
 engine = get_engine(DB, os.path.getmtime(DB))
 
-# 【修改点2】查询结果表头映射，中英文换行
+# 【修改点】查询结果表头映射，中英文上下两行（\n换行）；USHTS去掉后面HS编码；调整顺序：USHTS -> 原产国\nOrigin Country
 RESULT_COL_MAP = {
-    "hs_code": "USHTS\nHS编码",
+    "hs_code": "USHTS",
+    "origin": "原产国\nOrigin Country",
     "product_desc": "产品描述\nProduct Description",
     "mfn_rate": "基础关税\nMFN Rate",
     "tariff301_CN": "技术转移\n301‑CN",
@@ -30,7 +32,6 @@ RESULT_COL_MAP = {
     "tariff301_forcedlabor": "强迫劳动\nForced Labor",
     "composite_expr": "关税组成\nComposition",
     "composite_total": "累计关税\nTotal Rate",
-    "origin": "原产国\nOrigin Country"
 }
 
 # ===================== Excel 导出 =====================
@@ -69,18 +70,22 @@ ui_text = {
     "zh": {
         "origin_label_multi": "选择原产国/地区（可输入关键词搜索，共{}个，10位HS支持多选）".format(len(COUNTRY_LABELS)),
         "origin_label_single": "选择原产国/地区（可输入关键词搜索，共{}个）".format(len(COUNTRY_LABELS)),
-        "hs_input_label": "输入6位/8位/10位美国HTS编码（支持单行，多行批量仅支持10位）",
+        "hs_input_label": "输入6位/8位/10位美国HTS编码（支持单行、多行批量）",
+        "multi_batch_red_note": "<span style='color:red'>⚠️多行批量仅支持10位HS编码</span>",
+        "multi_10_red_note": "<span style='color:red'>✅当前为10位HS模式，支持原产国多选</span>",
         "metal_label": "是否包含钢铁/铝/铜或为汽车及其零部件",
         "warn_input": "请输入HS编码，单行支持6/8/10位；多行批量仅支持10位HS编码。",
         "warn_no_result": "输入HS编码未在HTS数据库找到，请核对编码。",
-        "warn_multi_only_10digit": "多行批量模式仅支持10位HS编码，非10位已跳过。",
+        "warn_multi_only_10digit": "批量模式仅支持10‑digit HS codes, non‑10‑digit skipped.",
         "btn_search": "开始查询",
         "btn_export": "导出Excel",
     },
     "en": {
         "origin_label_multi": "Select Origin Country/Region (type to search, {} in total, multi‑select for 10‑digit HTS)".format(len(COUNTRY_LABELS)),
         "origin_label_single": "Select Origin Country/Region (type to search, {} in total)".format(len(COUNTRY_LABELS)),
-        "hs_input_label": "Input HS code(s). Single search support 6/8/10‑digit; batch multiple lines only support 10‑digit HS.",
+        "hs_input_label": "Input HS code(s). Single / multiple lines supported",
+        "multi_batch_red_note": "<span style='color:red'>⚠️Batch mode only support 10‑digit HS codes</span>",
+        "multi_10_red_note": "<span style='color:red'>✅10‑digit HTS mode enabled, multi‑origin select available</span>",
         "metal_label": "Contains Steel / Aluminum / Copper / Auto / Auto Parts?",
         "warn_input": "Please input HS code(s). Single search support 6/8/10‑digit; batch multiple lines only support 10‑digit HS.",
         "warn_no_result": "HS code not found in HTS database, please check your input.",
@@ -90,13 +95,22 @@ ui_text = {
     },
 }[lang]
 
-# 【修改点1】判断是否单行10位，启用多国别选择
+# HS输入框
 search_hs = st.text_area(ui_text["hs_input_label"], height=120)
 hs_batch_raw = [clean_hs(line) for line in search_hs.splitlines()]
 hs_batch_raw = [h for h in hs_batch_raw if h]
-is_single_10digit = len(hs_batch_raw) == 1 and len(hs_batch_raw[0]) == 10
 
-if is_single_10digit:
+# 判断是否全部输入均为10位HS（单行 OR 多行批量全部10位 → 开启多选）
+all_is_10digit = len(hs_batch_raw) > 0 and all(len(h) == 10 for h in hs_batch_raw)
+
+# 标记1：多行批量提示红色
+st.markdown(ui_text["multi_batch_red_note"], unsafe_allow_html=True)
+
+sel_labels = []
+# 判断全部是10位，则固定显示红色提示 + 多选控件；否则单选
+if all_is_10digit:
+    # 标记2：10位模式红色字体提示
+    st.markdown(ui_text["multi_10_red_note"], unsafe_allow_html=True)
     sel_labels = st.multiselect(ui_text["origin_label_multi"], COUNTRY_LABELS, default=[])
 else:
     sel_label = st.selectbox(ui_text["origin_label_single"], COUNTRY_LABELS, index=0)
@@ -177,8 +191,6 @@ if warn_msg:
 result_data = st.session_state.get("query_result", [])
 if result_data:
     st.subheader("查询结果 / Query Result")
-    # 应用中英文换行表头
-    import pandas as pd
     df = pd.DataFrame(result_data)
     show_cols = list(RESULT_COL_MAP.keys())
     df_show = df[show_cols].copy()
@@ -189,7 +201,7 @@ if result_data:
         label=ui_text["btn_export"],
         data=generate_excel(result_data, lang),
         file_name="US_Tariff_Query.xlsx",
-        mime="application/vnd.openxmlformats‑officedocument.spreadsheetml.sheet",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
 
 st.info(
