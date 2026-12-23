@@ -133,7 +133,7 @@ all_is_10digit = len(hs_batch_raw) > 0 and all(len(h) == 10 for h in hs_batch_ra
 st.markdown(ui_text["multi_batch_red_note"], unsafe_allow_html=True)
 
 sel_labels = []
-# 修改：下拉组件标题移除html；蓝色提示单独一行markdown输出，不再放到selectbox标题内
+# 下拉组件标题移除html；蓝色提示单独一行markdown输出
 if all_is_10digit:
     if lang == "zh":
         st.markdown(ui_text["multi_select_tip_zh"], unsafe_allow_html=True)
@@ -230,7 +230,20 @@ result_data = st.session_state.get("query_result", [])
 if result_data:
     st.subheader("查询结果 / Query Result")
     df = pd.DataFrame(result_data)
-    show_cols = list(RESULT_COL_MAP.keys())
+    # 【修复KeyError】兼容session旧缓存没有sn字段，自动补全SN
+    if "sn" not in df.columns:
+        sn_counter = 1
+        last_hs = None
+        for idx, row in df.iterrows():
+            curr_hs = row["hs_code"]
+            if curr_hs != last_hs:
+                if last_hs is not None:
+                    sn_counter +=1
+                last_hs = curr_hs
+            df.loc[idx, "sn"] = sn_counter
+    # 只取df真实存在的列，避免KeyError
+    show_cols_all = list(RESULT_COL_MAP.keys())
+    show_cols = [c for c in show_cols_all if c in df.columns]
     df_show = df[show_cols].copy()
     df_show.columns = [RESULT_COL_MAP[c] for c in show_cols]
     st.dataframe(df_show, width="stretch")
